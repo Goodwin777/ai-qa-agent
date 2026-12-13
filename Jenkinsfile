@@ -48,6 +48,21 @@ pipeline {
             }
         }
 
+        stage('Run Generated Tests') {
+            steps {
+                withCredentials([string(credentialsId: 'GEMINI_API_KEY', variable: 'GEMINI_API_KEY')]) {
+                    catchError(buildResult: 'UNSTABLE', stageResult: 'FAILURE') {
+                        sh '''
+                            mkdir -p reports
+                            set -o pipefail
+                            TARGET_TESTS="${OUT_DIR:-tests}"
+                            "${VENV_DIR}/bin/pytest" "${TARGET_TESTS}" 2>&1 | tee reports/pytest.log
+                        '''
+                    }
+                }
+            }
+        }
+
         stage('Run Tests') {
             steps {
                 withCredentials([string(credentialsId: 'GEMINI_API_KEY', variable: 'GEMINI_API_KEY')]) {
@@ -55,7 +70,7 @@ pipeline {
                         sh '''
                             mkdir -p reports
                             set -o pipefail
-                            "${VENV_DIR}/bin/pytest" --ignore=generate_test.py 2>&1 | tee reports/pytest.log
+                            "${VENV_DIR}/bin/pytest" --ignore=generate_test.py 2>&1 | tee -a reports/pytest.log
                         '''
                     }
                 }
