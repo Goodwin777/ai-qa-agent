@@ -2,6 +2,10 @@
     agent any
 
     parameters {
+        string(name: 'TARGET_URL', defaultValue: 'https://the-internet.herokuapp.com/login', description: 'Целевой URL')
+        string(name: 'SCENARIO', defaultValue: 'Verify successful login with valid credentials (tomsmith / SuperSecretPassword!) and an error message with an invalid password', description: 'Сценарий генерации')
+        string(name: 'TESTS_COUNT', defaultValue: '2', description: 'Количество тестов')
+        string(name: 'TEST_NAMES', defaultValue: 'test_login_success, test_login_invalid_password', description: 'Имена тестов')
         string(name: 'TESTS_DIR', defaultValue: 'tests', description: 'Директория с тестами')
     }
 
@@ -14,7 +18,7 @@
         stage('Setup Environment') {
             steps {
                 sh '''
-                    export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
+                    export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
                     if ! command -v uv >/dev/null 2>&1; then
                         curl -LsSf https://astral.sh/uv/install.sh | sh
                     fi
@@ -30,7 +34,11 @@
                 withCredentials([string(credentialsId: 'GEMINI_API_KEY', variable: 'GEMINI_API_KEY')]) {
                     sh '''
                         mkdir -p reports
-                        "${VENV_DIR}/bin/python" generate_test.py
+                        "${VENV_DIR}/bin/python" generate_test.py \
+                            --url "${TARGET_URL}" \
+                            --scenario "${SCENARIO}" \
+                            --tests-count "${TESTS_COUNT}" \
+                            --test-names "${TEST_NAMES}"
                         "${VENV_DIR}/bin/pytest" "${TESTS_DIR}" --ignore=generate_test.py 2>&1 | tee reports/pytest.log
                     '''
                 }
