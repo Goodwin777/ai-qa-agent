@@ -2,10 +2,10 @@
     agent any
 
     parameters {
-        string(name: 'TARGET_URL', defaultValue: 'https://example.com', description: 'URL для генерации тестов')
-        string(name: 'SCENARIO', defaultValue: '', description: 'Опциональный сценарий')
-        string(name: 'TESTS_COUNT', defaultValue: '', description: 'Опциональное количество тестов')
-        string(name: 'TEST_NAMES', defaultValue: '', description: 'Опциональные имена тестов')
+        string(name: 'TARGET_URL', defaultValue: 'https://the-internet.herokuapp.com/login', description: 'URL для генерации тестов')
+        string(name: 'SCENARIO', defaultValue: 'Verify successful login with valid credentials (tomsmith / SuperSecretPassword!) and an error message with an invalid password', description: 'Опциональный сценарий')
+        string(name: 'TESTS_COUNT', defaultValue: '2', description: 'Опциональное количество тестов')
+        string(name: 'TEST_NAMES', defaultValue: 'test_login_success, test_login_invalid_password', description: 'Опциональные имена тестов')
         string(name: 'CASES', defaultValue: '', description: 'Опциональные тест-кейсы')
         string(name: 'HTML', defaultValue: '', description: 'Опциональный путь/флаг HTML')
         string(name: 'OUT_DIR', defaultValue: '', description: 'Опциональная директория вывода')
