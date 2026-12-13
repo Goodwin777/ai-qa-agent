@@ -1,8 +1,8 @@
- pipeline {
+pipeline {
     agent any
 
     parameters {
-        string(name: 'TARGET_URL', defaultValue: 'https://the-internet.herokuapp.com/login', description: 'URL для генерации тестов')
+        string(name: 'TARGET_URL', defaultValue: '[https://the-internet.herokuapp.com/login](https://the-internet.herokuapp.com/login)', description: 'URL для генерации тестов')
         string(name: 'SCENARIO', defaultValue: 'Verify successful login with valid credentials (tomsmith / SuperSecretPassword!) and an error message with an invalid password', description: 'Опциональный сценарий')
         string(name: 'TESTS_COUNT', defaultValue: '2', description: 'Опциональное количество тестов')
         string(name: 'TEST_NAMES', defaultValue: 'test_login_success, test_login_invalid_password', description: 'Опциональные имена тестов')
@@ -22,7 +22,7 @@
                 sh '''
                     export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
                     if ! command -v uv >/dev/null 2>&1; then
-                        curl -LsSf https://astral.sh/uv/install.sh | sh
+                        curl -LsSf [https://astral.sh/uv/install.sh](https://astral.sh/uv/install.sh) | sh
                     fi
                     uv venv --python 3.11 "${VENV_DIR}"
                     uv pip install --python "${VENV_DIR}/bin/python" -r requirements.txt
@@ -69,7 +69,21 @@
             steps {
                 withCredentials([string(credentialsId: 'GEMINI_API_KEY', variable: 'GEMINI_API_KEY')]) {
                     sh '''
-                        "${VENV_DIR}/bin/python" analyze_failure.py --log reports/pytest.log --fail-on-error
+                        "${VENV_DIR}/bin/python" analyze_failure.py --log reports/pytest.log
+                    '''
+                }
+            }
+        }
+
+        stage('Fix & Re-run Tests') {
+            when {
+                expression { currentBuild.currentResult == 'UNSTABLE' || currentBuild.currentResult == 'FAILURE' }
+            }
+            steps {
+                withCredentials([string(credentialsId: 'GEMINI_API_KEY', variable: 'GEMINI_API_KEY')]) {
+                    sh '''
+                        "${VENV_DIR}/bin/python" fix_test.py --log reports/pytest.log --tests-dir tests
+                        "${VENV_DIR}/bin/pytest" --ignore=generate_test.py
                     '''
                 }
             }
