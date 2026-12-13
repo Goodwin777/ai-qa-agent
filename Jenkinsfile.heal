@@ -2,7 +2,7 @@ pipeline {
     agent any
 
     parameters {
-        string(name: 'SOURCE_JOB', defaultValue: 'ai-qa-agent-generate-run', description: 'Имя джобы генерации и прогона')
+        string(name: 'SOURCE_JOB', defaultValue: 'ai-qa-agent-python-generate-run', description: 'Имя джобы генерации и прогона')
         string(name: 'SOURCE_BUILD_NUMBER', defaultValue: '', description: 'Номер сборки (пусто = lastCompletedBuild)')
         string(name: 'TESTS_DIR', defaultValue: 'tests', description: 'Директория с тестами для исправления')
     }
@@ -30,16 +30,18 @@ pipeline {
         stage('Fetch Artifacts') {
             steps {
                 script {
-                    def selector = params.SOURCE_BUILD_NUMBER?.trim() ?
-                        specific(params.SOURCE_BUILD_NUMBER.trim()) :
-                        lastCompleted()
+                    def buildNum = params.SOURCE_BUILD_NUMBER?.trim()
+                    def selector = buildNum ?
+                        [$class: 'SpecificBuildSelector', buildNumber: buildNum] :
+                        [$class: 'LastCompletedBuildSelector']
 
-                    copyArtifacts(
+                    step([
+                        $class: 'CopyArtifact',
                         projectName: params.SOURCE_JOB,
                         selector: selector,
                         filter: 'reports/pytest.log, tests/**/*.py',
                         optional: false
-                    )
+                    ])
                 }
             }
         }
