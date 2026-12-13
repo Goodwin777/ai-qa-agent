@@ -1,4 +1,4 @@
-pipeline {
+ pipeline {
     agent any
 
     environment {
@@ -10,11 +10,10 @@ pipeline {
         stage('Setup Environment') {
             steps {
                 sh '''
-                    python3 -m venv ${VENV_DIR}
-                    . ${VENV_DIR}/bin/activate
-                    pip install --upgrade pip
-                    pip install -r requirements.txt
-                    playwright install chromium
+                    export PATH="$HOME/.local/bin:$PATH"
+                    uv venv --python 3.11 ${VENV_DIR}
+                    uv pip install --python ${VENV_DIR}/bin/python -r requirements.txt
+                    ${VENV_DIR}/bin/playwright install chromium
                 '''
             }
         }
@@ -23,8 +22,7 @@ pipeline {
             steps {
                 withCredentials([string(credentialsId: 'GEMINI_API_KEY', variable: 'GEMINI_API_KEY')]) {
                     sh '''
-                        . ${VENV_DIR}/bin/activate
-                        python generate_test.py
+                        ${VENV_DIR}/bin/python generate_test.py
                     '''
                 }
             }
@@ -33,8 +31,7 @@ pipeline {
         stage('Run Tests') {
             steps {
                 sh '''
-                    . ${VENV_DIR}/bin/activate
-                    pytest
+                    ${VENV_DIR}/bin/pytest
                 '''
             }
         }
