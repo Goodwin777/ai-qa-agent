@@ -1,4 +1,4 @@
- pipeline {
+pipeline {
     agent any
 
     parameters {
@@ -50,9 +50,11 @@
 
         stage('Run Tests') {
             steps {
-                sh '''
-                    ${VENV_DIR}/bin/pytest
-                '''
+                withCredentials([string(credentialsId: 'GEMINI_API_KEY', variable: 'GEMINI_API_KEY')]) {
+                    sh '''
+                        ${VENV_DIR}/bin/pytest
+                    '''
+                }
             }
         }
     }
