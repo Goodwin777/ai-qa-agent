@@ -92,6 +92,7 @@ pipeline {
 
     post {
         always {
+            archiveArtifacts artifacts: 'reports/pytest.log', allowEmptyArchive: true
             cleanWs()
         }
     }
