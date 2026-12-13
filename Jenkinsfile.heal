@@ -1,0 +1,75 @@
+pipeline {
+    agent any
+
+    parameters {
+        string(name: 'SOURCE_JOB', defaultValue: 'ai-qa-agent-generate-run', description: 'Имя джобы генерации и прогона')
+        string(name: 'SOURCE_BUILD_NUMBER', defaultValue: '', description: 'Номер сборки (пусто = lastCompletedBuild)')
+        string(name: 'TESTS_DIR', defaultValue: 'tests', description: 'Директория с тестами для исправления')
+    }
+
+    environment {
+        VENV_DIR = '.venv'
+        PYTHONUNBUFFERED = '1'
+    }
+
+    stages {
+        stage('Setup Environment') {
+            steps {
+                sh '''
+                    export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
+                    if ! command -v uv >/dev/null 2>&1; then
+                        curl -LsSf https://astral.sh/uv/install.sh | sh
+                    fi
+                    uv venv --python 3.11 "${VENV_DIR}"
+                    uv pip install --python "${VENV_DIR}/bin/python" -r requirements.txt
+                    "${VENV_DIR}/bin/playwright" install chromium
+                '''
+            }
+        }
+
+        stage('Fetch Artifacts') {
+            steps {
+                script {
+                    def selector = params.SOURCE_BUILD_NUMBER?.trim() ?
+                        specific(params.SOURCE_BUILD_NUMBER.trim()) :
+                        lastCompleted()
+
+                    copyArtifacts(
+                        projectName: params.SOURCE_JOB,
+                        selector: selector,
+                        filter: 'reports/pytest.log, tests/**/*.py',
+                        optional: false
+                    )
+                }
+            }
+        }
+
+        stage('Analyze Failure') {
+            steps {
+                withCredentials([string(credentialsId: 'GEMINI_API_KEY', variable: 'GEMINI_API_KEY')]) {
+                    sh '''
+                        "${VENV_DIR}/bin/python" analyze_failure.py --log reports/pytest.log
+                    '''
+                }
+            }
+        }
+
+        stage('Fix & Re-run Tests') {
+            steps {
+                withCredentials([string(credentialsId: 'GEMINI_API_KEY', variable: 'GEMINI_API_KEY')]) {
+                    sh '''
+                        "${VENV_DIR}/bin/python" fix_test.py --log reports/pytest.log --tests-dir "${TESTS_DIR}"
+                        "${VENV_DIR}/bin/pytest" "${TESTS_DIR}" --ignore=generate_test.py 2>&1 | tee reports/pytest-healed.log
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            archiveArtifacts artifacts: 'reports/pytest-healed.log, tests/**/*.py', allowEmptyArchive: true
+            cleanWs()
+        }
+    }
+}
