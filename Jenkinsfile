@@ -1,6 +1,16 @@
  pipeline {
     agent any
 
+    parameters {
+        string(name: 'TARGET_URL', defaultValue: 'https://example.com', description: 'URL для генерации тестов')
+        string(name: 'SCENARIO', defaultValue: '', description: 'Опциональный сценарий')
+        string(name: 'TESTS_COUNT', defaultValue: '', description: 'Опциональное количество тестов')
+        string(name: 'TEST_NAMES', defaultValue: '', description: 'Опциональные имена тестов')
+        string(name: 'CASES', defaultValue: '', description: 'Опциональные тест-кейсы')
+        string(name: 'HTML', defaultValue: '', description: 'Опциональный путь/флаг HTML')
+        string(name: 'OUT_DIR', defaultValue: '', description: 'Опциональная директория вывода')
+    }
+
     environment {
         VENV_DIR = '.venv'
         PYTHONUNBUFFERED = '1'
@@ -25,7 +35,14 @@
             steps {
                 withCredentials([string(credentialsId: 'GEMINI_API_KEY', variable: 'GEMINI_API_KEY')]) {
                     sh '''
-                        ${VENV_DIR}/bin/python generate_test.py
+                        ARGS="--url '${TARGET_URL}'"
+                        [ -n "${SCENARIO}" ] && ARGS="$ARGS --scenario '${SCENARIO}'"
+                        [ -n "${TESTS_COUNT}" ] && ARGS="$ARGS --tests-count '${TESTS_COUNT}'"
+                        [ -n "${TEST_NAMES}" ] && ARGS="$ARGS --test-names '${TEST_NAMES}'"
+                        [ -n "${CASES}" ] && ARGS="$ARGS --cases '${CASES}'"
+                        [ -n "${HTML}" ] && ARGS="$ARGS --html '${HTML}'"
+                        [ -n "${OUT_DIR}" ] && ARGS="$ARGS --out '${OUT_DIR}'"
+                        ${VENV_DIR}/bin/python generate_test.py $ARGS
                     '''
                 }
             }
