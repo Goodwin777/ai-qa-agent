@@ -24,9 +24,9 @@
                     if ! command -v uv >/dev/null 2>&1; then
                         curl -LsSf https://astral.sh/uv/install.sh | sh
                     fi
-                    uv venv --python 3.11 ${VENV_DIR}
-                    uv pip install --python ${VENV_DIR}/bin/python -r requirements.txt
-                    ${VENV_DIR}/bin/playwright install chromium
+                    uv venv --python 3.11 "${VENV_DIR}"
+                    uv pip install --python "${VENV_DIR}/bin/python" -r requirements.txt
+                    "${VENV_DIR}/bin/playwright" install chromium
                 '''
             }
         }
@@ -51,8 +51,25 @@
         stage('Run Tests') {
             steps {
                 withCredentials([string(credentialsId: 'GEMINI_API_KEY', variable: 'GEMINI_API_KEY')]) {
+                    catchError(buildResult: 'UNSTABLE', stageResult: 'FAILURE') {
+                        sh '''
+                            mkdir -p reports
+                            set -o pipefail
+                            "${VENV_DIR}/bin/pytest" --ignore=generate_test.py 2>&1 | tee reports/pytest.log
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Analyze Failure') {
+            when {
+                expression { currentBuild.currentResult == 'UNSTABLE' || currentBuild.currentResult == 'FAILURE' }
+            }
+            steps {
+                withCredentials([string(credentialsId: 'GEMINI_API_KEY', variable: 'GEMINI_API_KEY')]) {
                     sh '''
-                        ${VENV_DIR}/bin/pytest
+                        "${VENV_DIR}/bin/python" analyze_failure.py --log reports/pytest.log --fail-on-error
                     '''
                 }
             }
