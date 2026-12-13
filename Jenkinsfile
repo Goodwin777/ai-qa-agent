@@ -1,4 +1,4 @@
-pipeline {
+ pipeline {
     agent any
 
     parameters {
@@ -35,14 +35,14 @@ pipeline {
             steps {
                 withCredentials([string(credentialsId: 'GEMINI_API_KEY', variable: 'GEMINI_API_KEY')]) {
                     sh '''
-                        ARGS="--url '${TARGET_URL}'"
-                        [ -n "${SCENARIO}" ] && ARGS="$ARGS --scenario '${SCENARIO}'"
-                        [ -n "${TESTS_COUNT}" ] && ARGS="$ARGS --tests-count '${TESTS_COUNT}'"
-                        [ -n "${TEST_NAMES}" ] && ARGS="$ARGS --test-names '${TEST_NAMES}'"
-                        [ -n "${CASES}" ] && ARGS="$ARGS --cases '${CASES}'"
-                        [ -n "${HTML}" ] && ARGS="$ARGS --html '${HTML}'"
-                        [ -n "${OUT_DIR}" ] && ARGS="$ARGS --out '${OUT_DIR}'"
-                        ${VENV_DIR}/bin/python generate_test.py $ARGS
+                        set -- --url "${TARGET_URL}"
+                        [ -n "${SCENARIO}" ] && set -- "$@" --scenario "${SCENARIO}"
+                        [ -n "${TESTS_COUNT}" ] && set -- "$@" --tests-count "${TESTS_COUNT}"
+                        [ -n "${TEST_NAMES}" ] && set -- "$@" --test-names "${TEST_NAMES}"
+                        [ -n "${CASES}" ] && set -- "$@" --cases "${CASES}"
+                        [ -n "${HTML}" ] && set -- "$@" --html "${HTML}"
+                        [ -n "${OUT_DIR}" ] && set -- "$@" --out "${OUT_DIR}"
+                        "${VENV_DIR}/bin/python" generate_test.py "$@"
                     '''
                 }
             }
