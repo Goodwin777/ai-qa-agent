@@ -11,6 +11,28 @@ UI test automation framework powered by **Python 3.11+**, **pytest**, **Playwrig
 - **Resilient Gemini Client (`gemini_client.py`):** Centralized structured-output helper with exponential backoff + jitter and automatic model fallback on retryable errors (`429`, `500`, `502`, `503`, `504`, `529`).
 - **Jenkins CI/CD (`Jenkinsfile.generate-run`, `Jenkinsfile.heal`):** Split generate-and-run and self-healing pipelines connected via archived artifacts, `CopyArtifact`, and `SOURCE_RESULT`.
 
+## How It Works
+
+```mermaid
+flowchart LR
+    A["generate_test.py<br/>(URL, scenario, cases)"] --> B["gemini_client.py<br/>(retry + fallback)"]
+    B --> C["Sanitize & ast.parse<br/>tests/test_*.py"]
+    C --> D["pytest + Playwright<br/>reports/pytest.log"]
+    D --> E{"SOURCE_RESULT"}
+    E -- "SUCCESS" --> F["heal skips stages<br/>(SUCCESS)"]
+    E -- "FAILURE / other" --> G["CopyArtifact<br/>reports/pytest.log + tests"]
+    G --> H["analyze_failure.py<br/>(warnError, non-blocking)"]
+    H --> I["fix_test.py<br/>(Gemini + ast.parse)"]
+    I --> J["Re-run pytest<br/>reports/pytest-healed.log"]
+```
+
+1. **Generate:** `generate_test.py` builds a prompt from `--url`, `--scenario`, `--test-names`, `--cases`, and optional `--html`, then calls `gemini_client.generate_structured()` with the `GeneratedTest` Pydantic schema. Before writing to `<tests-dir>/test_*.py`, it normalizes Playwright imports/fixtures (`Page`, `page: Page`) and verifies valid Python syntax with `ast.parse`.
+2. **Execute & Archive:** `pytest` runs the test suite and saves output to `reports/pytest.log`. In Jenkins, `Jenkinsfile.generate-run` archives `reports/pytest.log` and test files, then triggers `ai-qa-agent-python-heal` from `post.always` with `SOURCE_JOB`, `SOURCE_BUILD_NUMBER`, `SOURCE_RESULT`, and `TESTS_DIR`.
+3. **Resilient Gemini Calls:** `gemini_client.py` disables the SDK's hidden retry loop and handles retries itself: up to 3 attempts per model with exponential backoff + jitter on retryable status codes (`429`, `500`, `502`, `503`, `504`, `529`), then automatically falls back across `GEMINI_MODEL` and `GEMINI_FALLBACK_MODELS`. Non-retryable errors (`400`, `401`, `403`) fail immediately.
+4. **Skip or Self-Heal:** In `Jenkinsfile.heal`, if `SOURCE_RESULT == 'SUCCESS'`, all stages are skipped. Otherwise, it copies the upstream artifacts via `CopyArtifact`, runs `analyze_failure.py` (wrapped in `warnError` so a triage failure doesn't block healing), runs `fix_test.py` to locate and rewrite the failing test file (validated via `ast.parse`), and re-runs `pytest` into `reports/pytest-healed.log`.
+
+Both `analyze_failure.py` and `fix_test.py` also check for `FAILED` or `ERROR` markers in the log and exit cleanly with code `0` when nothing failed.
+
 ## Project Structure
 
 ```text
