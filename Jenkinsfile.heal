@@ -49,9 +49,11 @@ pipeline {
         stage('Analyze Failure') {
             steps {
                 withCredentials([string(credentialsId: 'GEMINI_API_KEY', variable: 'GEMINI_API_KEY')]) {
-                    sh '''
-                        "${VENV_DIR}/bin/python" analyze_failure.py --log reports/pytest.log
-                    '''
+                    warnError('Analyze Failure failed; continuing to Fix & Re-run Tests') {
+                        sh '''
+                            "${VENV_DIR}/bin/python" analyze_failure.py --log reports/pytest.log
+                        '''
+                    }
                 }
             }
         }

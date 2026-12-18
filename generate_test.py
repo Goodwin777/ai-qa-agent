@@ -1,14 +1,10 @@
 import argparse
 import ast
-import os
 import re
 from pathlib import Path
-from dotenv import load_dotenv
-from google import genai
-from google.genai import types
 from pydantic import BaseModel, Field
 
-load_dotenv()
+from gemini_client import generate_structured
 
 
 class GeneratedTest(BaseModel):
@@ -101,23 +97,7 @@ URL: {args.url}
 - Не делай общих зависимостей между тестами — каждый тест открывает страницу и выполняет свой кейс сам.
 """
 
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
-        raise RuntimeError("Не задан GEMINI_API_KEY в окружении или .env")
-
-    client = genai.Client(api_key=api_key)
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=GeneratedTest,
-        ),
-    )
-
-    result: GeneratedTest | None = response.parsed
-    if result is None:
-        raise RuntimeError("Модель не вернула GeneratedTest")
+    result = generate_structured(prompt, GeneratedTest)
 
     raw_name = args.out or result.filename
     safe_name = Path(raw_name).name

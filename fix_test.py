@@ -1,15 +1,11 @@
 import argparse
 import ast
-import os
 import re
 import sys
 from pathlib import Path
-from dotenv import load_dotenv
-from google import genai
-from google.genai import types
 from pydantic import BaseModel, Field
 
-load_dotenv()
+from gemini_client import generate_structured
 
 
 class FixedTestFile(BaseModel):
@@ -66,11 +62,6 @@ def main() -> int:
 
     original_code = failed_file.read_text(encoding="utf-8")
 
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
-        raise RuntimeError("Не задан GEMINI_API_KEY в окружении или .env")
-
-    client = genai.Client(api_key=api_key)
     prompt = (
         "Исправь упавший автотест pytest + Playwright на основе лога ошибки.\n"
         "Не ломай остальные тесты в файле и сохрани корректные локаторы/ожидания.\n\n"
@@ -79,18 +70,7 @@ def main() -> int:
         f"Лог pytest:\n{log_text[-15000:]}"
     )
 
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=FixedTestFile,
-        ),
-    )
-
-    result: FixedTestFile | None = response.parsed
-    if result is None:
-        raise RuntimeError("Модель не вернула FixedTestFile")
+    result = generate_structured(prompt, FixedTestFile)
     out_path = failed_file
     cleaned_code = (
         result.fixed_code.strip()

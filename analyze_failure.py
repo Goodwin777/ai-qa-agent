@@ -1,13 +1,9 @@
 import argparse
-import os
 import sys
 from pathlib import Path
-from dotenv import load_dotenv
-from google import genai
-from google.genai import types
 from pydantic import BaseModel, Field
 
-load_dotenv()
+from gemini_client import generate_structured
 
 
 class FailureReport(BaseModel):
@@ -44,23 +40,10 @@ def main() -> int:
         print("Лог пуст, анализировать нечего.")
         return 0
 
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
-        raise RuntimeError("Не задан GEMINI_API_KEY в окружении или .env")
-
-    client = genai.Client(api_key=api_key)
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=f"Разбери причину падения автотеста:\n{error_log[-15000:]}",
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=FailureReport,
-        ),
+    report = generate_structured(
+        f"Разбери причину падения автотеста:\n{error_log[-15000:]}",
+        FailureReport,
     )
-
-    report: FailureReport | None = response.parsed
-    if report is None:
-        raise RuntimeError("Модель не вернула FailureReport")
     print("Причина:", report.root_cause)
     print("Флаки?:", report.is_flaky)
     print("Что делать:", report.suggested_fix)
