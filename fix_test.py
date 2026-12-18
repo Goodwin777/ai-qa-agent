@@ -1,4 +1,5 @@
 import argparse
+import ast
 import os
 import re
 import sys
@@ -20,8 +21,9 @@ class FixedTestFile(BaseModel):
 def read_log(log_path: str | None) -> str:
     if log_path:
         path = Path(log_path)
-        if path.exists():
-            return path.read_text(encoding="utf-8", errors="replace")
+        if not path.exists():
+            raise FileNotFoundError(f"Файл лога не найден: {path}")
+        return path.read_text(encoding="utf-8", errors="replace")
     if not sys.stdin.isatty():
         data = sys.stdin.read()
         if data.strip():
@@ -30,7 +32,8 @@ def read_log(log_path: str | None) -> str:
 
 
 def extract_failed_file(log_text: str, tests_dir: Path) -> Path | None:
-    match = re.search(r"FAILED\s+(tests/[^\s:\]]+\.py)", log_text)
+    prefix = re.escape(tests_dir.as_posix().rstrip("/"))
+    match = re.search(rf"FAILED\s+({prefix}/[^\s:\]]+\.py)", log_text)
     if match:
         candidate = Path(match.group(1))
         if candidate.exists():
@@ -50,6 +53,9 @@ def main() -> int:
     log_text = read_log(args.log_path).strip()
     if not log_text:
         print("Лог пуст, исправлять нечего.")
+        return 0
+    if not re.search(r"\b(FAILED|ERROR)\b", log_text):
+        print("В логе нет упавших тестов, исправлять нечего.")
         return 0
 
     tests_dir = Path(args.tests_dir)
@@ -82,10 +88,22 @@ def main() -> int:
         ),
     )
 
-    result: FixedTestFile = response.parsed
-    out_path = Path(result.target_file) if result.target_file else failed_file
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    cleaned_code = result.fixed_code.removeprefix("```python").removeprefix("```").removesuffix("```").strip() + "\n"
+    result: FixedTestFile | None = response.parsed
+    if result is None:
+        raise RuntimeError("Модель не вернула FixedTestFile")
+    out_path = failed_file
+    cleaned_code = (
+        result.fixed_code.strip()
+        .removeprefix("```python")
+        .removeprefix("```")
+        .removesuffix("```")
+        .strip()
+        + "\n"
+    )
+    try:
+        ast.parse(cleaned_code)
+    except SyntaxError as exc:
+        raise RuntimeError(f"Модель сгенерировала исправление с синтаксической ошибкой: {exc}") from exc
     out_path.write_text(cleaned_code, encoding="utf-8")
 
     print("Исправлен файл:", out_path.as_posix())

@@ -19,8 +19,9 @@ class FailureReport(BaseModel):
 def read_log(log_path: str | None) -> str:
     if log_path:
         path = Path(log_path)
-        if path.exists():
-            return path.read_text(encoding="utf-8", errors="replace")
+        if not path.exists():
+            raise FileNotFoundError(f"Файл лога не найден: {path}")
+        return path.read_text(encoding="utf-8", errors="replace")
     if not sys.stdin.isatty():
         data = sys.stdin.read()
         if data.strip():
@@ -57,7 +58,9 @@ def main() -> int:
         ),
     )
 
-    report: FailureReport = response.parsed
+    report: FailureReport | None = response.parsed
+    if report is None:
+        raise RuntimeError("Модель не вернула FailureReport")
     print("Причина:", report.root_cause)
     print("Флаки?:", report.is_flaky)
     print("Что делать:", report.suggested_fix)

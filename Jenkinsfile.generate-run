@@ -1,11 +1,11 @@
- pipeline {
+pipeline {
     agent any
 
     parameters {
         string(name: 'TARGET_URL', defaultValue: 'https://the-internet.herokuapp.com/login', description: 'Целевой URL')
         string(name: 'SCENARIO', defaultValue: 'Verify successful login with valid credentials (tomsmith / SuperSecretPassword!) and an error message with an invalid password', description: 'Сценарий генерации')
         string(name: 'TESTS_COUNT', defaultValue: '2', description: 'Количество тестов')
-        string(name: 'TEST_NAMES', defaultValue: 'test_login_success, test_login_invalid_password', description: 'Имена тестов')
+        string(name: 'TEST_NAMES', defaultValue: 'test_login_success | test_login_invalid_password', description: 'Имена тестов')
         string(name: 'TESTS_DIR', defaultValue: 'tests', description: 'Директория с тестами')
     }
 
@@ -34,12 +34,19 @@
                 withCredentials([string(credentialsId: 'GEMINI_API_KEY', variable: 'GEMINI_API_KEY')]) {
                     sh '''
                         mkdir -p reports
+                        rm -f reports/pytest.log
                         "${VENV_DIR}/bin/python" generate_test.py \
                             --url "${TARGET_URL}" \
                             --scenario "${SCENARIO}" \
                             --tests-count "${TESTS_COUNT}" \
-                            --test-names "${TEST_NAMES}"
-                        "${VENV_DIR}/bin/pytest" "${TESTS_DIR}" --ignore=generate_test.py 2>&1 | tee reports/pytest.log
+                            --test-names "${TEST_NAMES}" \
+                            --tests-dir "${TESTS_DIR}"
+                        set +e
+                        "${VENV_DIR}/bin/pytest" "${TESTS_DIR}" --ignore=generate_test.py > reports/pytest.log 2>&1
+                        status=$?
+                        set -e
+                        cat reports/pytest.log
+                        exit "${status}"
                     '''
                 }
             }
@@ -48,16 +55,24 @@
 
     post {
         always {
-            archiveArtifacts artifacts: 'reports/pytest.log, tests/**/*.py', allowEmptyArchive: true
-            build(
-                job: 'ai-qa-agent-python-heal',
-                parameters: [
-                    string(name: 'SOURCE_JOB', value: env.JOB_NAME),
-                    string(name: 'SOURCE_BUILD_NUMBER', value: env.BUILD_NUMBER),
-                    string(name: 'TESTS_DIR', value: params.TESTS_DIR)
-                ],
-                wait: false
-            )
+            archiveArtifacts artifacts: "reports/pytest.log, ${params.TESTS_DIR}/**/*.py", allowEmptyArchive: true
+        }
+        failure {
+            script {
+                if (fileExists('reports/pytest.log')) {
+                    build(
+                        job: 'ai-qa-agent-python-heal',
+                        parameters: [
+                            string(name: 'SOURCE_JOB', value: env.JOB_NAME),
+                            string(name: 'SOURCE_BUILD_NUMBER', value: env.BUILD_NUMBER),
+                            string(name: 'TESTS_DIR', value: params.TESTS_DIR)
+                        ],
+                        wait: false
+                    )
+                }
+            }
+        }
+        cleanup {
             cleanWs()
         }
     }

@@ -10,22 +10,16 @@ from pydantic import BaseModel, Field
 
 load_dotenv()
 
-api_key = os.environ.get("GEMINI_API_KEY")
-if not api_key:
-    raise RuntimeError("Не задан GEMINI_API_KEY в окружении или .env")
-
-client = genai.Client(api_key=api_key)
-
 
 class GeneratedTest(BaseModel):
     filename: str = Field(description="Имя файла теста, например test_login.py")
     pytest_code: str = Field(description="Готовый запускаемый код теста на pytest + playwright")
 
 
-def _parse_list(raw: str) -> list[str]:
+def _parse_list(raw: str, sep: str = r"[|;\n]+") -> list[str]:
     if not raw.strip():
         return []
-    parts = re.split(r"[|;\n]+", raw)
+    parts = re.split(sep, raw)
     return [p.strip() for p in parts if p.strip()]
 
 
@@ -69,9 +63,10 @@ def main() -> None:
     )
     parser.add_argument("--html", default="", help="Опциональный HTML-фрагмент или путь к .html файлу")
     parser.add_argument("--out", default="", help="Имя выходного файла в tests/, например test_check.py")
+    parser.add_argument("--tests-dir", default="tests", help="Директория для сохранения тестов")
     args = parser.parse_args()
 
-    func_names = [_normalize_func_name(n) for n in _parse_list(args.test_names)]
+    func_names = [_normalize_func_name(n) for n in _parse_list(args.test_names, r"[|;,\n]+")]
     cases = _parse_list(args.cases)
     total_tests = max(args.tests_count, len(func_names), len(cases), 1)
 
@@ -106,6 +101,11 @@ URL: {args.url}
 - Не делай общих зависимостей между тестами — каждый тест открывает страницу и выполняет свой кейс сам.
 """
 
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError("Не задан GEMINI_API_KEY в окружении или .env")
+
+    client = genai.Client(api_key=api_key)
     response = client.models.generate_content(
         model="gemini-3.5-flash-lite",
         contents=prompt,
@@ -126,8 +126,8 @@ URL: {args.url}
     if not safe_name.endswith(".py"):
         safe_name = f"{safe_name}.py"
 
-    out_dir = Path("tests")
-    out_dir.mkdir(exist_ok=True)
+    out_dir = Path(args.tests_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / safe_name
 
     clean_code = sanitize_pytest_code(result.pytest_code)
@@ -136,7 +136,6 @@ URL: {args.url}
     except SyntaxError as exc:
         raise RuntimeError(f"Модель сгенерировала код с синтаксической ошибкой: {exc}") from exc
 
-    out_path.write_text(clean_code, encoding="utf-8")
     out_path.write_text(clean_code, encoding="utf-8")
 
     print(f"Сохранено в {out_path}")
