@@ -4,6 +4,7 @@ pipeline {
     parameters {
         string(name: 'SOURCE_JOB', defaultValue: 'ai-qa-agent-python-generate-run', description: 'Имя джобы генерации и прогона')
         string(name: 'SOURCE_BUILD_NUMBER', defaultValue: '', description: 'Номер сборки (пусто = lastCompletedBuild)')
+        string(name: 'SOURCE_RESULT', defaultValue: 'UNKNOWN', description: 'Результат сборки источника (SUCCESS/FAILURE)')
         string(name: 'TESTS_DIR', defaultValue: 'tests', description: 'Директория с тестами для исправления')
     }
 
@@ -14,6 +15,9 @@ pipeline {
 
     stages {
         stage('Setup Environment') {
+            when {
+                expression { params.SOURCE_RESULT != 'SUCCESS' }
+            }
             steps {
                 sh '''
                     export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
@@ -28,6 +32,9 @@ pipeline {
         }
 
         stage('Fetch Artifacts') {
+            when {
+                expression { params.SOURCE_RESULT != 'SUCCESS' }
+            }
             steps {
                 script {
                     def buildNum = params.SOURCE_BUILD_NUMBER?.trim()
@@ -39,7 +46,7 @@ pipeline {
                         $class: 'CopyArtifact',
                         projectName: params.SOURCE_JOB,
                         selector: selector,
-                        filter: "reports/pytest.log, ${params.TESTS_DIR}/**/*.py",
+                        filter: "reports/pytest.log, ${params.TESTS_DIR}/*.py, ${params.TESTS_DIR}/**/*.py",
                         optional: false
                     ])
                 }
@@ -47,6 +54,9 @@ pipeline {
         }
 
         stage('Analyze Failure') {
+            when {
+                expression { params.SOURCE_RESULT != 'SUCCESS' }
+            }
             steps {
                 withCredentials([string(credentialsId: 'GEMINI_API_KEY', variable: 'GEMINI_API_KEY')]) {
                     warnError('Analyze Failure failed; continuing to Fix & Re-run Tests') {
@@ -59,6 +69,9 @@ pipeline {
         }
 
         stage('Fix & Re-run Tests') {
+            when {
+                expression { params.SOURCE_RESULT != 'SUCCESS' }
+            }
             steps {
                 withCredentials([string(credentialsId: 'GEMINI_API_KEY', variable: 'GEMINI_API_KEY')]) {
                     sh '''
@@ -77,7 +90,7 @@ pipeline {
 
     post {
         always {
-            archiveArtifacts artifacts: "reports/pytest-healed.log, ${params.TESTS_DIR}/**/*.py", allowEmptyArchive: true
+            archiveArtifacts artifacts: "reports/pytest-healed.log, ${params.TESTS_DIR}/*.py, ${params.TESTS_DIR}/**/*.py", allowEmptyArchive: true
             cleanWs()
         }
     }

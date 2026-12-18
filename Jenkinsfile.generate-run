@@ -55,16 +55,16 @@ pipeline {
 
     post {
         always {
-            archiveArtifacts artifacts: "reports/pytest.log, ${params.TESTS_DIR}/**/*.py", allowEmptyArchive: true
-        }
-        failure {
+            archiveArtifacts artifacts: "reports/pytest.log, ${params.TESTS_DIR}/*.py, ${params.TESTS_DIR}/**/*.py", allowEmptyArchive: true
             script {
                 if (fileExists('reports/pytest.log')) {
+                    def upstreamResult = currentBuild.currentResult ?: 'UNKNOWN'
                     build(
                         job: 'ai-qa-agent-python-heal',
                         parameters: [
                             string(name: 'SOURCE_JOB', value: env.JOB_NAME),
                             string(name: 'SOURCE_BUILD_NUMBER', value: env.BUILD_NUMBER),
+                            string(name: 'SOURCE_RESULT', value: upstreamResult),
                             string(name: 'TESTS_DIR', value: params.TESTS_DIR)
                         ],
                         wait: false

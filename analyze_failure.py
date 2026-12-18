@@ -1,4 +1,5 @@
 import argparse
+import re
 import sys
 from pathlib import Path
 from pydantic import BaseModel, Field
@@ -38,6 +39,9 @@ def main() -> int:
     error_log = read_log(args.log_path).strip()
     if not error_log:
         print("Лог пуст, анализировать нечего.")
+        return 0
+    if not re.search(r"\b(FAILED|ERROR)\b", error_log):
+        print("В логе нет упавших тестов, анализировать нечего.")
         return 0
 
     report = generate_structured(
