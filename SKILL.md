@@ -21,14 +21,16 @@ Generates, executes, triages, and self-heals `pytest` + Playwright UI tests usin
 
 ## Commands
 
+Run from the project root. Use the project's virtualenv interpreter (`.venv/bin/python`, `.venv/bin/pytest`) so the right dependencies are used.
+
 - Generate tests:
-  `python generate_test.py --url "<URL>" --scenario "<SCENARIO>" --tests-count 2 --test-names "test_one | test_two" --tests-dir tests`
+  `.venv/bin/python generate_test.py --url "<URL>" --scenario "<SCENARIO>" --tests-count 2 --test-names "test_one | test_two" --tests-dir tests`
 - Run tests and capture log:
-  `mkdir -p reports && pytest tests --ignore=generate_test.py 2>&1 | tee reports/pytest.log`
+  `mkdir -p reports && .venv/bin/pytest tests --ignore=generate_test.py 2>&1 | tee reports/pytest.log`
 - Analyze failures (exits `0` if no `FAILED`/`ERROR`):
-  `python analyze_failure.py --log reports/pytest.log`
+  `.venv/bin/python analyze_failure.py --log reports/pytest.log`
 - Heal failing tests while preserving passing ones (exits `0` if no `FAILED`/`ERROR`):
-  `python fix_test.py --log reports/pytest.log --tests-dir tests`
+  `.venv/bin/python fix_test.py --log reports/pytest.log --tests-dir tests`
 
 ## Configuration
 
