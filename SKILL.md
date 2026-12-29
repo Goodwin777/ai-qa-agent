@@ -16,23 +16,25 @@ Generates, executes, triages, and self-heals `pytest` + Playwright UI tests usin
 
 - Python 3.11+
 - `uv` or `pip`
-- Playwright Chromium browser binaries
+- Dependencies installed (`pip install -r requirements.txt` or `uv sync`) and Playwright Chromium binaries (`playwright install chromium`)
 - `GEMINI_API_KEY` environment variable (do not store secrets inside the skill or commit `.env`)
 
 ## Commands
 
 - Generate tests:
-  `.venv/bin/python generate_test.py --url "<URL>" --scenario "<SCENARIO>" --tests-count 2 --test-names "test_one | test_two" --tests-dir tests`
+  `python generate_test.py --url "<URL>" --scenario "<SCENARIO>" --tests-count 2 --test-names "test_one | test_two" --tests-dir tests`
 - Run tests and capture log:
-  `mkdir -p reports && .venv/bin/pytest tests --ignore=generate_test.py 2>&1 | tee reports/pytest.log`
+  `mkdir -p reports && pytest tests --ignore=generate_test.py 2>&1 | tee reports/pytest.log`
 - Analyze failures (exits `0` if no `FAILED`/`ERROR`):
-  `.venv/bin/python analyze_failure.py --log reports/pytest.log`
+  `python analyze_failure.py --log reports/pytest.log`
 - Heal failing tests while preserving passing ones (exits `0` if no `FAILED`/`ERROR`):
-  `.venv/bin/python fix_test.py --log reports/pytest.log --tests-dir tests`
+  `python fix_test.py --log reports/pytest.log --tests-dir tests`
 
 ## Configuration
 
-- `GEMINI_API_KEY` (required): set in shell (`export GEMINI_API_KEY="..."`), local `.env` (gitignored), or Jenkins Secret text credentials.
+- Create `.env` in the project root:
+  `printf 'GEMINI_API_KEY="your_key"\n' > .env` (gitignored; never commit or archive it)
+- `GEMINI_API_KEY` (required): set in `.env`, export in shell (`export GEMINI_API_KEY="..."`), or configure as Jenkins Secret text credentials
 - `GEMINI_MODEL` (default: `gemini-3.5-flash-lite`)
 - `GEMINI_FALLBACK_MODELS` (default: `gemini-3.5-flash,gemini-2.5-flash-lite`)
 
