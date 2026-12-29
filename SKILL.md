@@ -1,4 +1,4 @@
----
+ ---
 name: ai-qa-agent
 description: UI test automation framework powered by Python 3.11+, pytest, Playwright, and Google Gemini for test generation, failure triage, self-healing, and Jenkins CI/CD.
 ---
@@ -6,6 +6,11 @@ description: UI test automation framework powered by Python 3.11+, pytest, Playw
 # AI QA Agent
 
 Generates, executes, triages, and self-heals `pytest` + Playwright UI tests using Google Gemini, with optional Jenkins CI/CD pipelines (`Jenkinsfile.generate-run` and `Jenkinsfile.heal`).
+
+## Inputs and Outputs
+
+- **Inputs:** target `--url`, `--scenario`, optional `--test-names` / `--cases` / `--html`, existing `tests/test_*.py`, and `reports/pytest.log` (or `stdin`).
+- **Outputs:** generated/updated `tests/test_*.py`, `reports/pytest.log`, and `reports/pytest-healed.log` after self-healing re-runs.
 
 ## Prerequisites
 
@@ -22,12 +27,12 @@ Generates, executes, triages, and self-heals `pytest` + Playwright UI tests usin
   `mkdir -p reports && .venv/bin/pytest tests --ignore=generate_test.py 2>&1 | tee reports/pytest.log`
 - Analyze failures (exits `0` if no `FAILED`/`ERROR`):
   `.venv/bin/python analyze_failure.py --log reports/pytest.log`
-- Heal failing tests while preserving passing ones:
+- Heal failing tests while preserving passing ones (exits `0` if no `FAILED`/`ERROR`):
   `.venv/bin/python fix_test.py --log reports/pytest.log --tests-dir tests`
 
 ## Configuration
 
-- `GEMINI_API_KEY` (required)
+- `GEMINI_API_KEY` (required): set in shell (`export GEMINI_API_KEY="..."`), local `.env` (gitignored), or Jenkins Secret text credentials.
 - `GEMINI_MODEL` (default: `gemini-3.5-flash-lite`)
 - `GEMINI_FALLBACK_MODELS` (default: `gemini-3.5-flash,gemini-2.5-flash-lite`)
 
