@@ -1,4 +1,4 @@
-import argparse
+from messages import SAVED_TOimport argparse
 import ast
 import re
 from pathlib import Path
@@ -118,7 +118,7 @@ URL: {args.url}
 
     out_path.write_text(clean_code, encoding="utf-8")
 
-    print(f"Сохранено в {out_path}")
+    print(f"Saved to {out_path}")
 
 
 if __name__ == "__main__":
