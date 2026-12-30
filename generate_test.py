@@ -1,19 +1,21 @@
-from messages import SAVED_TO
 import argparse
 import ast
+import os
 import re
+import sys
 from pathlib import Path
 from pydantic import BaseModel, Field
 
 from gemini_client import generate_structured
+from messages import SAVED_POM_PAGE, SAVED_POM_TEST, SYNTAX_ERROR, GENERATING_TEST, LOG_EMPTY
 
 
-class GeneratedTest(BaseModel):
-    filename: str = Field(description="Имя файла теста, например test_login.py")
-    pytest_code: str = Field(description="Готовый запускаемый код теста на pytest + playwright")
-
-
-def _parse_list(raw: str, sep: str = r"[|;\n]+") -> list[str]:
+class GeneratedPOMTest(BaseModel):
+    page_object_code: str = Field(description="Python Playwright Page Object class code")
+    test_code: str = Field(description="Python pytest test suite importing the Page Object")
+    page_object_filename: str = Field(description="Filename for the Page Object class, e.g. login_page.py")
+    test_filename: str = Field(description="Filename for the test suite, e.g. test_login.py")
+def _parse_list(raw: str, sep: str = r"[|;\n+") -> list[str]:
     if not raw.strip():
         return []
     parts = re.split(sep, raw)
@@ -44,24 +46,30 @@ def sanitize_pytest_code(code: str) -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Генератор pytest + Playwright тестов по URL и сценарию")
-    parser.add_argument("--url", required=True, help="Целевой URL")
-    parser.add_argument("--scenario", default="", help="Общее описание контекста/сценария")
-    parser.add_argument("--tests-count", type=int, default=3, help="Сколько функций def test_* сгенерировать")
+    parser = argparse.ArgumentParser(description="Generate Playwright tests using Gemini with Page Object Model.")
+    parser.add_argument("--url", required=True, help="Target URL for the test")
+    parser.add_argument("--scenario", default="", help="Test scenario description")
+    parser.add_argument("--tests-count", type=int, default=1, help="Number of tests to generate")
     parser.add_argument(
         "--test-names",
         default="",
-        help="Имена функций через | или ; (например: test_valid_login | test_wrong_password)",
+        help="Pipe-separated test names",
     )
     parser.add_argument(
         "--cases",
         default="",
-        help="Список конкретных кейсов через | или ; (например: вход с tomsmith | неверный пароль | пустой логин)",
+        help="Additional test cases",
     )
-    parser.add_argument("--html", default="", help="Опциональный HTML-фрагмент или путь к .html файлу")
-    parser.add_argument("--out", default="", help="Имя выходного файла в tests/, например test_check.py")
-    parser.add_argument("--tests-dir", default="tests", help="Директория для сохранения тестов")
+    parser.add_argument("--html", default="", help="Path to HTML snapshot/markup file")
+    parser.add_argument("--out", default="", help="Output test file path (legacy)")
+    parser.add_argument("--tests-dir", default="tests", help="Directory to save generated test suites")
+    parser.add_argument("--pages-dir", default="pages", help="Directory to save generated Page Object classes")
+
     args = parser.parse_args()
+
+    if not args.url and not args.scenario:
+        print(LOG_EMPTY)
+        sys.exit(1)
 
     func_names = [_normalize_func_name(n) for n in _parse_list(args.test_names, r"[|;,\n]+")]
     cases = _parse_list(args.cases)
@@ -82,44 +90,75 @@ def main() -> None:
         lines.append(f"- Функция `{fn}` -> сценарий: {desc}")
     spec_block = "\n".join(lines)
 
+    print(GENERATING_TEST)
+
     prompt = f"""
-Напиши чистый автотест-файл на Python с использованием pytest и sync_playwright (фикстура page).
+    Generate a Page Object Model (POM) Playwright Python test suite for:
 URL: {args.url}
 {scenario_block}
 {html_block}
-
-Сгенерируй ровно {total_tests} независимые функции в одном файле, строго закрепив имена и кейсы:
+    Tests Count: {total_tests}
+    Test Specifications:
 {spec_block}
 
-Требования:
-- Импортируй из playwright.sync_api только `Page` и `expect` (`from playwright.sync_api import Page, expect`). Никогда не импортируй `page` в нижнем регистре из `playwright.sync_api`.
-- В каждой функции теста принимай фикстуру `page: Page` как аргумент: `def test_...(page: Page):`.
-- Используй ровно указанные имена функций `def test_...`.
-- Не делай общих зависимостей между тестами — каждый тест открывает страницу и выполняет свой кейс сам.
+    Requirements:
+    1. Provide clean, robust Python code using Playwright's sync API and pytest.
+    2. Separate selectors and actions into a Page Object class (e.g., inside `pages/`).
+    3. Import the Page Object in the test file using relative or direct imports (e.g., `from pages.login_page import LoginPage`).
+    4. Ensure proper syntax and Playwright best practices (`expect(page)...`).
+    5. Import from `playwright.sync_api` only `Page` and `expect`.
 """
 
-    result = generate_structured(prompt, GeneratedTest)
+    result = generate_structured(prompt, GeneratedPOMTest)
 
-    raw_name = args.out or result.filename
-    safe_name = Path(raw_name).name
-    if not safe_name.startswith("test_"):
-        safe_name = f"test_{safe_name}"
-    if not safe_name.endswith(".py"):
-        safe_name = f"{safe_name}.py"
+    # Clean potential markdown fences if model returned them
+    page_code_cleaned = (
+        result.page_object_code.strip()
+        .removeprefix("```python")
+        .removeprefix("```")
+        .removesuffix("```")
+        .strip()
+        + "\n"
+    )
+    test_code_cleaned = (
+        result.test_code.strip()
+        .removeprefix("```python")
+        .removeprefix("```")
+        .removesuffix("```")
+        .strip()
+        + "\n"
+    )
 
-    out_dir = Path(args.tests_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / safe_name
-
-    clean_code = sanitize_pytest_code(result.pytest_code)
+    # Validate syntax for Page Object code
     try:
-        ast.parse(clean_code)
-    except SyntaxError as exc:
-        raise RuntimeError(f"Модель сгенерировала код с синтаксической ошибкой: {exc}") from exc
+        ast.parse(page_code_cleaned)
+    except SyntaxError as e:
+        print(f"{SYNTAX_ERROR} Page Object - {e}")
+        sys.exit(1)
 
-    out_path.write_text(clean_code, encoding="utf-8")
+    # Validate syntax for Test code
+    try:
+        ast.parse(test_code_cleaned)
+    except SyntaxError as e:
+        print(f"{SYNTAX_ERROR} Test Suite - {e}")
+        sys.exit(1)
 
-    print(f"Saved to {out_path}")
+    # Ensure directories exist
+    os.makedirs(args.pages_dir, exist_ok=True)
+    os.makedirs(args.tests_dir, exist_ok=True)
+
+    page_filename = Path(result.page_object_filename).name
+    test_filename = Path(result.test_filename).name
+    page_path = os.path.join(args.pages_dir, page_filename)
+    test_path = os.path.join(args.tests_dir, test_filename)
+
+    with open(page_path, "w", encoding="utf-8") as f:
+        f.write(page_code_cleaned)
+    print(f"{SAVED_POM_PAGE} {page_path}")
+
+    with open(test_path, "w", encoding="utf-8") as f:
+        f.write(test_code_cleaned)
+    print(f"{SAVED_POM_TEST} {test_path}")
 
 
 if __name__ == "__main__":

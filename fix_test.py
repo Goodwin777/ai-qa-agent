@@ -7,6 +7,13 @@ from pydantic import BaseModel, Field
 
 from gemini_client import generate_structured
 
+LOG_IS_EMPTY = "Лог пуст, исправлять нечего."
+NO_FAILED_TESTS = "В логе нет упавших тестов, исправлять нечего."
+UNABLE_TO_DETERMINE_FAILED_FILE = "Не удалось определить упавший файл теста из лога."
+HEALING_TEST = "Исправление теста..."
+FIX_SYNTAX_ERROR = "Модель сгенерировала исправление с синтаксической ошибкой:"
+FILE_FIXED = "Исправлен файл:"
+
 
 class FixedTestFile(BaseModel):
     target_file: str = Field(description="Относительный путь к исправленному файлу теста, например tests/test_login.py")
@@ -41,53 +48,63 @@ def extract_failed_file(log_text: str, tests_dir: Path) -> Path | None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Автоисправление упавшего pytest/Playwright теста через Gemini")
-    parser.add_argument("--log", dest="log_path", required=True, help="Путь к файлу лога pytest")
-    parser.add_argument("--tests-dir", default="tests", help="Директория с тестами")
+    parser = argparse.ArgumentParser(description="Auto-heal failed pytest/Playwright test using Gemini")
+    parser.add_argument("--log", dest="log_path", required=False, help="Path to pytest log file")
+    parser.add_argument("--tests-dir", default="tests", help="Directory containing tests")
     args = parser.parse_args()
 
-    log_text = read_log(args.log_path).strip()
+    try:
+        log_text = read_log(args.log_path).strip()
+    except Exception as exc:
+        print(f"Ошибка чтения лога: {exc}", file=sys.stderr)
+        return 1
+
     if not log_text:
-        print("Лог пуст, исправлять нечего.")
+        print(LOG_IS_EMPTY)
         return 0
     if not re.search(r"\b(FAILED|ERROR)\b", log_text):
-        print("В логе нет упавших тестов, исправлять нечего.")
+        print(NO_FAILED_TESTS)
         return 0
 
     tests_dir = Path(args.tests_dir)
     failed_file = extract_failed_file(log_text, tests_dir)
     if not failed_file:
-        print("Не удалось определить упавший файл теста из лога.")
+        print(UNABLE_TO_DETERMINE_FAILED_FILE)
         return 1
 
     original_code = failed_file.read_text(encoding="utf-8")
 
+    print(HEALING_TEST)
     prompt = (
-        "Исправь упавший автотест pytest + Playwright на основе лога ошибки.\n"
-        "Не ломай остальные тесты в файле и сохрани корректные локаторы/ожидания.\n\n"
-        f"Файл теста: {failed_file.as_posix()}\n"
-        f"Текущий код теста:\n{original_code}\n\n"
-        f"Лог pytest:\n{log_text[-15000:]}"
+        "Fix the failed pytest + Playwright test based on the error log.\n"
+        "Do not break other tests in the file and preserve correct locators/expectations.\n\n"
+        f"Test file: {failed_file.as_posix()}\n"
+        f"Current test code:\n{original_code}\n\n"
+        f"Pytest log:\n{log_text[-15000:}"
     )
 
     result = generate_structured(prompt, FixedTestFile)
     out_path = failed_file
-    cleaned_code = (
-        result.fixed_code.strip()
-        .removeprefix("```python")
-        .removeprefix("```")
-        .removesuffix("```")
-        .strip()
-        + "\n"
-    )
+
+    # More robust cleaning of markdown code blocks
+    cleaned_code = result.fixed_code.strip()
+    if cleaned_code.startswith("```"):
+        lines = cleaned_code.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].startswith("```"):
+            lines = lines[:-1
+        cleaned_code = "\n".join(lines).strip()
+    cleaned_code += "\n"
+
     try:
         ast.parse(cleaned_code)
     except SyntaxError as exc:
-        raise RuntimeError(f"Модель сгенерировала исправление с синтаксической ошибкой: {exc}") from exc
+        raise RuntimeError(f"{FIX_SYNTAX_ERROR} {exc}") from exc
     out_path.write_text(cleaned_code, encoding="utf-8")
 
-    print("Исправлен файл:", out_path.as_posix())
-    print("Изменения:", result.summary)
+    print(f"{FILE_FIXED} {out_path.as_posix()}")
+    print(f"Changes: {result.summary}")
     return 0
 
 
