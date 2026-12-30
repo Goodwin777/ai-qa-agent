@@ -1,0 +1,9 @@
+.env
+.idea/
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+reports/.DS_Store
+reports/
+.vscode/
